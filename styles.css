@@ -1,0 +1,190 @@
+:root {
+    --bg-main: #000000;
+    --bg-card: #1b1b1b;
+    --bg-input: #2b2b2b;
+    --accent: #ffa31a;
+    --text-main: #ffffff;
+    --text-muted: #888888;
+    --danger: #ff4444;
+    --success: #00C851;
+}
+
+/* Modo Incógnito */
+body.incognito {
+    --bg-main: #f4f6f8;
+    --bg-card: #ffffff;
+    --bg-input: #e2e8f0;
+    --accent: #3182ce;
+    --text-main: #1a202c;
+    --text-muted: #718096;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    background-color: var(--bg-main);
+    color: var(--text-main);
+    transition: all 0.3s ease;
+}
+
+/* Header & Logo */
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 20px;
+    background-color: var(--bg-card);
+}
+
+.logo {
+    font-size: 24px;
+    font-weight: bold;
+}
+
+.logo span {
+    background-color: var(--accent);
+    color: #000;
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin-left: 2px;
+}
+
+/* Pestañas */
+.tabs {
+    display: flex;
+    background-color: var(--bg-card);
+    border-bottom: 1px solid var(--bg-input);
+}
+
+.tab-btn {
+    flex: 1;
+    padding: 15px;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.tab-btn.active {
+    color: var(--accent);
+    border-bottom: 3px solid var(--accent);
+}
+
+.tab-content {
+    display: none;
+    padding: 20px;
+}
+
+.tab-content.active {
+    display: block;
+}
+
+/* Tarjetas de Ejercicios */
+.exercise-card {
+    background-color: var(--bg-card);
+    border-radius: 8px;
+    padding: 15px;
+    margin-bottom: 15px;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.3s;
+}
+
+.exercise-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+
+/* Inputs */
+.set-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.input-dark {
+    background-color: var(--bg-input);
+    border: 1px solid transparent;
+    color: var(--text-main);
+    padding: 10px;
+    border-radius: 4px;
+    width: 60px;
+    text-align: center;
+}
+
+.input-dark:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+/* Botones */
+.btn-check {
+    background-color: var(--bg-input);
+    color: var(--text-muted);
+    border: none;
+    padding: 10px;
+    border-radius: 4px;
+}
+
+.btn-panic {
+    width: 100%;
+    padding: 10px;
+    background-color: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    border-radius: 4px;
+    margin-top: 10px;
+}
+
+.btn-add {
+    width: 100%;
+    padding: 15px;
+    background-color: var(--accent);
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    font-weight: bold;
+    font-size: 16px;
+}
+
+/* Modales y Utilidades */
+.modal {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.9);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal.active {
+    display: flex;
+}
+
+.modal-content {
+    background-color: var(--bg-card);
+    padding: 30px;
+    border-radius: 8px;
+    text-align: center;
+}
+
+.profile-buttons button {
+    display: block;
+    width: 100%;
+    margin: 10px 0;
+    padding: 15px;
+    background-color: var(--bg-input);
+    color: var(--text-main);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    font-size: 18px;
+}

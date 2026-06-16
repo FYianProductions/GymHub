@@ -22,221 +22,363 @@ const firebaseConfig = {
   appId: "1:813003490724:web:b21bdc6937063e1f2e2d31"
 };
 
-// Inicializar Firebase y Firestore
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-// Variables globales de estado
 let currentUser = null;
-let currentExercises = [];
+let allExercises = []; 
+window.gymCharts = {}; // Para almacenar y destruir gráficas viejas
 
-// === GESTIÓN DE PERFILES ===
 window.selectProfile = function(name) {
     currentUser = name;
     localStorage.setItem('gymhub_profile', name);
     document.getElementById('current-user').innerText = name;
     document.getElementById('profile-modal').classList.remove('active');
-    loadUserRoutine();
+    loadData();
 };
 
-// Verificar sesión local al cargar
 window.addEventListener('DOMContentLoaded', () => {
-    const savedProfile = localStorage.getItem('gymhub_profile');
-    if (savedProfile) {
-        selectProfile(savedProfile);
-    }
-    document.getElementById('current-date').innerText = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+    const saved = localStorage.getItem('gymhub_profile');
+    if (saved) selectProfile(saved);
+    const today = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+    document.getElementById('current-date').innerText = today.charAt(0).toUpperCase() + today.slice(1);
 });
 
-// === LEER DATOS DESDE FIREBASE (Semana anterior / Rutina activa) ===
-async function loadUserRoutine() {
+// === CARGA GLOBAL ===
+async function loadData() {
     if (!currentUser) return;
-    
-    const exerciseListDiv = document.getElementById('exercise-list');
-    exerciseListDiv.innerHTML = '<p class="text-muted">Cargando rutina desde la nube...</p>';
+    document.getElementById('sync-status').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sincronizando...';
 
     try {
-        // Buscamos los ejercicios guardados para este perfil ordenados por fecha
-        const q = query(
-            collection(db, "entrenamientos"), 
-            where("perfil", "==", currentUser),
-            orderBy("fecha", "desc")
-        );
+        const q = query(collection(db, "entrenamientos"), where("perfil", "==", currentUser), orderBy("fecha", "desc"));
+        const snapshot = await getDocs(q);
+        allExercises = [];
+        snapshot.forEach(d => allExercises.push({ id: d.id, ...d.data() }));
         
-        const querySnapshot = await getDocs(q);
-        currentExercises = [];
-        
-        // Mapeamos los documentos devueltos
-        querySnapshot.forEach((doc) => {
-            currentExercises.push({ id: doc.id, ...doc.data() });
-        });
-
-        // Filtrar para mostrar solo los ejercicios más recientes (Última sesión)
-        // Si es la primera vez que entran, estará vacío
-        renderExercises();
-        
-    } catch (error) {
-        console.error("Error al cargar datos de Firebase: ", error);
-        exerciseListDiv.innerHTML = '<p class="text-muted">Error al conectar con la nube.</p>';
+        renderToday();
+        renderHistory();
+        renderProgressCharts();
+        document.getElementById('sync-status').innerHTML = '<i class="fas fa-cloud"></i> Sincronizado';
+    } catch (e) {
+        console.error(e);
+        document.getElementById('sync-status').innerHTML = '<span style="color:red">Error. Revisa Firebase.</span>';
     }
 }
 
-// === RENDERIZAR INTERFAZ ===
-function renderExercises() {
-    const exerciseListDiv = document.getElementById('exercise-list');
-    exerciseListDiv.innerHTML = '';
+// === LÓGICA DE DUPLICADOS (CONECTAR PROGRESO) ===
+function getStandardName(name) {
+    // Busca si ya hay un ejercicio con ese nombre exacto (ignorando mayus/minus)
+    const normalized = name.trim().toLowerCase();
+    const existing = allExercises.find(ex => ex.ejercicio.trim().toLowerCase() === normalized);
+    
+    if (existing) {
+        alert("¡Ya está este ejercicio en tu historial! Se ha conectado automáticamente para mostrar tu progreso.");
+        return existing.ejercicio; // Devuelve el nombre con la capitalización original para agruparlo perfecto
+    }
+    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase(); // Si es nuevo, lo capitaliza normal
+}
 
-    if (currentExercises.length === 0) {
-        exerciseListDiv.innerHTML = '<p class="text-muted">No hay ejercicios. ¡Añade el primero para empezar la semana 1!</p>';
+// === RENDERIZAR HOY ===
+function renderToday() {
+    const container = document.getElementById('exercise-list');
+    container.innerHTML = '';
+    const todayStr = new Date().toLocaleDateString('es-ES');
+    
+    const todaysDocs = allExercises.filter(ex => new Date(ex.fecha).toLocaleDateString('es-ES') === todayStr);
+
+    if(todaysDocs.length === 0) {
+        container.innerHTML = '<p style="text-align:center; color:var(--text-muted); margin-top:20px;">No has entrenado hoy.</p>';
         return;
     }
 
-    currentExercises.forEach((ex) => {
+    todaysDocs.forEach((ex) => {
         const card = document.createElement('div');
         card.className = 'exercise-card';
-        card.dataset.id = ex.id;
-        
-        // Adjuntar eventos de gestos táctiles (Swipe)
-        card.addEventListener('touchstart', handleTouchStart, false);
-        card.addEventListener('touchend', (e) => handleTouchEnd(e, card), false);
-
         card.innerHTML = `
             <div class="exercise-header">
-                <h3>${ex.ejercicio}</h3>
-                <span class="text-muted" style="font-size: 12px;">Previo: ${ex.peso || 0}kg x ${ex.repeticiones || 0}</span>
+                <div class="ex-title-group">
+                    <h3>${ex.ejercicio}</h3>
+                    <button class="btn-icon action-edit" onclick="editExercise('${ex.id}', '${ex.ejercicio}')"><i class="fas fa-pen"></i></button>
+                </div>
+                <button class="btn-icon action-delete" onclick="deleteExercise('${ex.id}')"><i class="fas fa-trash"></i></button>
             </div>
-            <div class="set-row">
-                <input type="number" id="peso-${ex.id}" placeholder="${ex.peso || 'Kg'}" class="input-dark" value="${ex.peso || ''}">
-                <input type="number" id="reps-${ex.id}" placeholder="${ex.repeticiones || 'Reps'}" class="input-dark" value="${ex.repeticiones || ''}">
-                <input type="number" id="asist-${ex.id}" placeholder="Ayuda" class="input-dark" value="${ex.asistidas || ''}">
-                <label class="checkbox-container">
-                    Drop
-                    <input type="checkbox" id="drop-${ex.id}" ${ex.dropset ? 'checked' : ''}>
-                </label>
-                <button class="btn-check" onclick="saveSet('${ex.id}')"><i class="fas fa-check"></i></button>
+            <div id="sets-container-${ex.id}">
+                ${renderSetsHTML(ex.id, ex.series || [])}
             </div>
-            <button class="btn-panic" onclick="triggerPanic('${ex.id}')"><i class="fas fa-fire"></i> Fallo Muscular</button>
+            <button class="btn-add-set" onclick="addSet('${ex.id}')"><i class="fas fa-plus"></i> Añadir Serie</button>
         `;
-        exerciseListDiv.appendChild(card);
+        container.appendChild(card);
     });
 }
 
-// === ESCRIBIR / ACTUALIZAR EN FIREBASE ===
-window.addNewExercisePrompt = async function() {
-    const name = prompt("Nombre del nuevo ejercicio:");
-    if (!name) return;
-
-    const newExerciseData = {
-        perfil: currentUser,
-        ejercicio: name,
-        peso: 0,
-        repeticiones: 0,
-        asistidas: 0,
-        dropset: false,
-        fallo: false,
-        fecha: new Date().toISOString()
-    };
-
-    try {
-        // Guardar nuevo documento en Cloud Firestore
-        const docRef = await addDoc(collection(db, "entrenamientos"), newExerciseData);
-        currentExercises.unshift({ id: docRef.id, ...newExerciseData });
-        renderExercises();
-    } catch (e) {
-        console.error("Error al añadir documento: ", e);
-    }
-};
-
-window.saveSet = async function(id) {
-    const peso = document.getElementById(`peso-${id}`).value;
-    const reps = document.getElementById(`reps-${id}`).value;
-    const asist = document.getElementById(`asist-${id}`).value;
-    const drop = document.getElementById(`drop-${id}`).checked;
-
-    try {
-        const docRef = doc(db, "entrenamientos", id);
-        await updateDoc(docRef, {
-            peso: Number(peso),
-            repeticiones: Number(reps),
-            asistidas: Number(asist),
-            dropset: drop,
-            fecha: new Date().toISOString()
-        });
-        
-        // Iniciar temporizador de descanso simulado
-        startRestTimer();
-    } catch (e) {
-        console.error("Error al actualizar: ", e);
-    }
-};
-
-window.triggerPanic = function(id) {
-    alert("¡Serie registrada al Fallo Muscular!");
-    // Aquí puedes añadir lógica de actualización si quieres guardar un flag "fallo: true"
-};
-
-// === CRONÓMETRO DE DESCANSO ===
-function startRestTimer() {
-    const timerDiv = document.getElementById('rest-timer');
-    const timeLeftSpan = document.getElementById('time-left');
-    timerDiv.classList.remove('hidden');
-    
-    let time = 90; // 90 segundos
-    const interval = setInterval(() => {
-        let minutes = Math.floor(time / 60);
-        let seconds = time % 60;
-        timeLeftSpan.innerText = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-        
-        if (time <= 0) {
-            clearInterval(interval);
-            timerDiv.classList.add('hidden');
-            if (navigator.vibrate) navigator.vibrate(200); // Vibración móvil
-        }
-        time--;
-    }, 1000);
+function renderSetsHTML(docId, series) {
+    if (series.length === 0) return '';
+    return series.map((set, index) => `
+        <div class="set-row">
+            <div class="set-num">${index + 1}</div>
+            <input type="number" class="glass-input" placeholder="Kg" value="${set.peso || ''}" onchange="updateSet('${docId}', ${index}, 'peso', this.value)">
+            <div class="reps-wrapper">
+                <input type="number" class="glass-input" placeholder="Reps" value="${set.reps || ''}" 
+                    oninput="toggleAsistInput(this)" onchange="updateSet('${docId}', ${index}, 'reps', this.value)">
+                <input type="number" class="glass-input mini-input ${set.reps ? '' : 'hidden'}" placeholder="Ayuda" value="${set.asistidas || ''}" 
+                    onchange="updateSet('${docId}', ${index}, 'asistidas', this.value)">
+            </div>
+            <button class="btn-dropset ${set.dropset ? 'active' : ''}" onclick="toggleDropset('${docId}', ${index}, this)">Drop</button>
+        </div>
+    `).join('');
 }
 
-// === PESTAÑAS E INCÓGNITO ===
+// === ACCIONES MANUALES ===
+window.toggleAsistInput = function(inputElement) {
+    const miniInput = inputElement.nextElementSibling;
+    if (inputElement.value > 0) miniInput.classList.remove('hidden');
+    else miniInput.classList.add('hidden');
+};
+
+window.addSet = async function(docId) {
+    const docData = allExercises.find(e => e.id === docId);
+    if(!docData.series) docData.series = [];
+    docData.series.push({ peso: '', reps: '', asistidas: '', dropset: false });
+    await updateDoc(doc(db, "entrenamientos", docId), { series: docData.series });
+    renderToday();
+};
+
+window.updateSet = async function(docId, setIndex, field, value) {
+    const docData = allExercises.find(e => e.id === docId);
+    docData.series[setIndex][field] = value;
+    await updateDoc(doc(db, "entrenamientos", docId), { series: docData.series });
+    
+    // Actualizamos las gráficas en segundo plano si cambió el peso
+    if(field === 'peso') renderProgressCharts(); 
+};
+
+window.toggleDropset = async function(docId, setIndex, btnElement) {
+    const docData = allExercises.find(e => e.id === docId);
+    docData.series[setIndex].dropset = !docData.series[setIndex].dropset;
+    await updateDoc(doc(db, "entrenamientos", docId), { series: docData.series });
+    btnElement.classList.toggle('active');
+};
+
+window.addNewExercisePrompt = async function(voiceName = null, voiceWeight = '', voiceReps = '') {
+    let rawName = voiceName;
+    if(!rawName) rawName = prompt("Nombre del ejercicio (Ej: Press de banca):");
+    if (!rawName) return;
+
+    // Validación de existencia e historial
+    const finalName = getStandardName(rawName);
+
+    const data = { 
+        perfil: currentUser, 
+        ejercicio: finalName, 
+        series: [{ peso: voiceWeight, reps: voiceReps, asistidas: '', dropset: false }],
+        fecha: new Date().toISOString() 
+    };
+    
+    const docRef = await addDoc(collection(db, "entrenamientos"), data);
+    allExercises.unshift({ id: docRef.id, ...data });
+    renderToday();
+    renderProgressCharts(); // Actualiza gráfica si es ejercicio nuevo
+};
+
+window.editExercise = async function(id, oldName) {
+    const newName = prompt("Nuevo nombre:", oldName);
+    if (newName && newName !== oldName) {
+        await updateDoc(doc(db, "entrenamientos", id), { ejercicio: newName.charAt(0).toUpperCase() + newName.slice(1).toLowerCase() });
+        loadData();
+    }
+};
+
+window.deleteExercise = async function(id) {
+    if (confirm("¿Eliminar este ejercicio?")) {
+        await deleteDoc(doc(db, "entrenamientos", id));
+        allExercises = allExercises.filter(ex => ex.id !== id);
+        renderToday();
+        renderProgressCharts();
+    }
+};
+
+// === PESTAÑAS E HISTORIAL ===
 window.openTab = function(tabId) {
-    document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     document.getElementById(tabId).classList.add('active');
     event.currentTarget.classList.add('active');
 };
 
-window.toggleIncognito = function() {
-    document.body.classList.toggle('incognito');
-};
+function renderHistory() {
+    const container = document.getElementById('history-list');
+    container.innerHTML = '';
+    
+    const todayStr = new Date().toLocaleDateString('es-ES');
+    
+    // Ignorar los de hoy para el historial
+    const historyDocs = allExercises.filter(ex => new Date(ex.fecha).toLocaleDateString('es-ES') !== todayStr);
+    
+    if(historyDocs.length === 0) {
+        container.innerHTML = '<p style="color:gray;">Aún no hay días pasados registrados.</p>';
+        return;
+    }
 
-// === DETECCIÓN DE GESTOS (SWIPE) ===
-let touchStartX = 0;
-let touchEndX = 0;
+    const grouped = {};
+    historyDocs.forEach(ex => {
+        const dateStr = new Date(ex.fecha).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' });
+        if(!grouped[dateStr]) grouped[dateStr] = [];
+        grouped[dateStr].push(ex);
+    });
 
-function handleTouchStart(e) {
-    touchStartX = e.changedTouches[0].screenX;
+    for (const [date, exercises] of Object.entries(grouped)) {
+        let exListHTML = exercises.map(e => {
+            let maxW = 0;
+            let setsCount = e.series ? e.series.length : 0;
+            if(e.series) e.series.forEach(s => { if(Number(s.peso) > maxW) maxW = Number(s.peso); });
+            
+            return `<li><strong style="color:var(--text-main)">${e.ejercicio}</strong>: ${setsCount} series <span style="color:var(--text-muted)">(Max: <strong style="color:var(--ph-orange)">${maxW}kg</strong>)</span></li>`;
+        }).join('');
+
+        container.innerHTML += `
+            <div class="history-card">
+                <h4>${date.toUpperCase()}</h4>
+                <ul class="history-ul">${exListHTML}</ul>
+            </div>
+        `;
+    }
 }
 
-async function handleTouchEnd(e, element) {
-    touchEndX = e.changedTouches[0].screenX;
-    const diff = touchEndX - touchStartX;
-    const threshold = 60;
-    const docId = element.dataset.id;
+// === GRÁFICAS DE PROGRESO (Chart.js) ===
+function renderProgressCharts() {
+    const container = document.getElementById('progress-list');
+    container.innerHTML = '';
 
-    if (diff < -threshold) {
-        // Swipe Izquierda -> Eliminar ejercicio de Firebase
-        if (confirm("¿Quieres eliminar este ejercicio de tu rutina?")) {
-            await deleteDoc(doc(db, "entrenamientos", docId));
-            currentExercises = currentExercises.filter(ex => ex.id !== docId);
-            renderExercises();
+    // Destruir gráficas viejas para evitar errores de renderizado
+    Object.values(window.gymCharts).forEach(chart => chart.destroy());
+    window.gymCharts = {};
+
+    // Agrupar datos por ejercicio (ordenado cronológicamente)
+    const exData = {};
+    const sortedDocs = [...allExercises].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+
+    sortedDocs.forEach(ex => {
+        const name = ex.ejercicio;
+        let maxW = 0;
+        if(ex.series) ex.series.forEach(s => { if(Number(s.peso) > maxW) maxW = Number(s.peso); });
+
+        if(maxW > 0) {
+            if(!exData[name]) exData[name] = { labels: [], weights: [] };
+            const dateLabel = new Date(ex.fecha).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+            
+            exData[name].labels.push(dateLabel);
+            exData[name].weights.push(maxW);
         }
-    } else if (diff > threshold) {
-        // Swipe Derecha -> Cambiar nombre del ejercicio en Firebase
-        const newName = prompt("¿Por cuál ejercicio quieres cambiarlo?");
-        if (newName) {
-            await updateDoc(doc(db, "entrenamientos", docId), { ejercicio: newName });
-            const item = currentExercises.find(ex => ex.id === docId);
-            if (item) item.ejercicio = newName;
-            renderExercises();
+    });
+
+    // Crear contenedores Canvas
+    for (const [name, data] of Object.entries(exData)) {
+        // Solo renderizar gráfica si hay al menos 2 entrenamientos para ver progreso
+        if(data.weights.length > 0) {
+            const chartId = 'chart-' + name.replace(/\s+/g, '-').toLowerCase();
+            container.innerHTML += `
+                <div class="progress-card">
+                    <h3 style="color:var(--ph-orange); margin-bottom:10px; font-size:16px;">${name}</h3>
+                    <canvas id="${chartId}" height="200"></canvas>
+                </div>
+            `;
         }
+    }
+
+    // Inicializar Chart.js (Le damos un microsegundo para que el HTML se inyecte)
+    setTimeout(() => {
+        for (const [name, data] of Object.entries(exData)) {
+            if(data.weights.length > 0) {
+                const chartId = 'chart-' + name.replace(/\s+/g, '-').toLowerCase();
+                const ctx = document.getElementById(chartId);
+                if(!ctx) continue;
+
+                window.gymCharts[name] = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: data.labels,
+                        datasets: [{
+                            label: 'Peso Máximo (kg)',
+                            data: data.weights,
+                            borderColor: '#ffa31a',
+                            backgroundColor: 'rgba(255, 163, 26, 0.2)',
+                            borderWidth: 3,
+                            tension: 0.3,
+                            fill: true,
+                            pointBackgroundColor: '#ffffff'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            y: { ticks: { color: '#a0a0a0' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                            x: { ticks: { color: '#a0a0a0' }, grid: { display: false } }
+                        }
+                    }
+                });
+            }
+        }
+    }, 100);
+}
+
+// === COMANDO DE VOZ (Mejorado) ===
+let recognition;
+
+window.startVoiceCommand = function() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { alert("Tu navegador no soporta comandos de voz."); return; }
+
+    recognition = new SpeechRecognition();
+    recognition.lang = 'es-ES';
+    recognition.continuous = true;
+    
+    let finalTranscript = "";
+
+    recognition.onstart = () => {
+        document.getElementById('voice-indicator').classList.remove('hidden');
+    };
+
+    recognition.onresult = (event) => {
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+            finalTranscript += event.results[i][0].transcript;
+        }
+    };
+
+    recognition.onend = async () => {
+        document.getElementById('voice-indicator').classList.add('hidden');
+        if(finalTranscript.trim() !== "") processVoiceText(finalTranscript);
+    };
+
+    recognition.start();
+};
+
+window.stopVoiceCommand = function() {
+    if(recognition) recognition.stop(); // Esto dispara el evento onend de arriba automáticamente
+};
+
+// Parseo inteligente de texto
+async function processVoiceText(text) {
+    let lowerText = text.toLowerCase();
+    
+    // Extraer pesos y reps buscando números seguidos de palabras clave
+    const weightMatch = lowerText.match(/(\d+)\s*(kilos|kilo|kg|peso)/);
+    const repsMatch = lowerText.match(/(\d+)\s*(repeticiones|reps|repetición|veces)/);
+    
+    let weight = weightMatch ? weightMatch[1] : '';
+    let reps = repsMatch ? repsMatch[1] : '';
+    
+    // Limpiar el texto para dejar solo el nombre del ejercicio
+    let rawName = lowerText
+        .replace(weightMatch ? weightMatch[0] : '', '')
+        .replace(repsMatch ? repsMatch[0] : '', '')
+        .replace(/(con|dropset|serie|ayuda)/g, '')
+        .trim();
+
+    if(rawName.length > 2) {
+        await addNewExercisePrompt(rawName, weight, reps);
+    } else {
+        alert("No pude escuchar el nombre del ejercicio. Intenta de nuevo.");
     }
 }

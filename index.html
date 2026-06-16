@@ -6,54 +6,73 @@
     <title>GymHub</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
 
+    <div class="ambient-blob blob-1"></div>
+    <div class="ambient-blob blob-2"></div>
+
+    <div id="voice-indicator" class="glass-panel hidden">
+        <button class="mic-pulse btn-stop-mic" onclick="stopVoiceCommand()">
+            <i class="fas fa-microphone"></i>
+        </button>
+        <p style="margin-top: 15px; font-weight: bold; color: var(--ph-orange);">Grabando...</p>
+        <p style="font-size: 14px;">Toca el micrófono para detener.</p>
+        <small style="color: var(--text-muted); display: block; margin-top: 10px;">Ej: "Press de banca 80 kilos 10 repeticiones"</small>
+    </div>
+
     <div id="profile-modal" class="modal active">
-        <div class="modal-content">
+        <div class="glass-panel modal-content">
             <h1 class="logo">Gym<span>Hub</span></h1>
-            <p>Selecciona tu perfil</p>
+            <p class="subtitle" style="margin-bottom: 20px;">Selecciona tu perfil</p>
             <div class="profile-buttons">
-                <button onclick="selectProfile('Juanito')"><i class="fas fa-user"></i> Juanito</button>
-                <button onclick="selectProfile('Samuelito')"><i class="fas fa-user-ninja"></i> Samuelito</button>
+                <button class="btn-outline" onclick="selectProfile('Juanito')"><i class="fas fa-user"></i> Juanito</button>
+                <button class="btn-outline" onclick="selectProfile('Samuelito')"><i class="fas fa-user-ninja"></i> Samuelito</button>
             </div>
         </div>
     </div>
 
-    <header>
+    <header class="glass-panel">
         <h1 class="logo">Gym<span>Hub</span></h1>
-        <div class="user-info">
-            <span id="current-user"></span>
-            <button id="incognito-btn" onclick="toggleIncognito()"><i class="fas fa-user-secret"></i></button>
+        <div class="user-controls">
+            <button id="mic-btn" class="btn-icon voice-btn-main" onclick="startVoiceCommand()">
+                <i class="fas fa-microphone"></i>
+            </button>
+            <span id="current-user" class="user-badge"></span>
         </div>
     </header>
 
-    <nav class="tabs">
-        <button class="tab-btn active" onclick="openTab('entrenamiento')"><i class="fas fa-dumbbell"></i> Rutina</button>
+    <nav class="tabs glass-panel">
+        <button class="tab-btn active" onclick="openTab('entrenamiento')"><i class="fas fa-dumbbell"></i> Hoy</button>
+        <button class="tab-btn" onclick="openTab('historial')"><i class="fas fa-history"></i> Historial</button>
         <button class="tab-btn" onclick="openTab('progreso')"><i class="fas fa-chart-line"></i> Progreso</button>
     </nav>
 
     <main id="entrenamiento" class="tab-content active">
-        <div class="date-header">
-            <h2 id="current-date">Cargando fecha...</h2>
-            <p class="subtitle">Datos sincronizados en la nube</p>
+        <div class="header-section" style="margin-bottom: 20px;">
+            <h2 id="current-date">Cargando...</h2>
+            <p class="status-text" id="sync-status" style="color: var(--ph-orange); font-size: 14px;"><i class="fas fa-cloud"></i> Sincronizado</p>
         </div>
 
-        <div id="exercise-list">
-            </div>
+        <div id="exercise-list"></div>
         
-        <button class="btn-add" onclick="addNewExercisePrompt()"><i class="fas fa-plus"></i> Añadir Ejercicio</button>
+        <button class="btn-primary" onclick="addNewExercisePrompt()">
+            <i class="fas fa-plus"></i> Añadir Ejercicio
+        </button>
+    </main>
 
-        <div id="rest-timer" class="hidden">
-            <i class="fas fa-stopwatch"></i> <span id="time-left">01:30</span>
-        </div>
+    <main id="historial" class="tab-content">
+        <h2 class="section-title">Días Anteriores</h2>
+        <div id="history-list" class="history-container">
+            </div>
     </main>
 
     <main id="progreso" class="tab-content">
-        <h2>Volumen Total</h2>
-        <div class="chart-container">
-            <p class="text-muted"><i class="fas fa-chart-area"></i> Gráfica en construcción...</p>
-        </div>
+        <h2 class="section-title">Evolución de Pesos Máximos</h2>
+        <div id="progress-list">
+            </div>
     </main>
 
     <script type="module" src="app.js"></script>
